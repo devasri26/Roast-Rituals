@@ -1,0 +1,34 @@
+@media (max-width: 760px) {
+  .menu-viewport {
+    min-height: clamp(860px, calc(610px + 45vw), 1000px);
+  }
+
+  .menu-spread {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+.product-card.reveal {
+  transform: translateX(26px);
+  clip-path: inset(0 0 0 7%);
+}
+
+.product-card.reveal.is-visible {
+  transform: translateX(0);
+  clip-path: inset(0);
+}
+
+@media (max-width: 420px) {
+  .hero-title {
+    font-size: clamp(42px, 12vw, 50px);
+  }
+
+  .wordmark {
+    font-size: 13px;
+  }
+
+  .nav-cta {
+    font-size: 6px;
+  }
+}

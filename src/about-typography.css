@@ -1,0 +1,27 @@
+.story-heading h2 {
+  font-family: var(--serif);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: -0.055em;
+  text-transform: none;
+}
+
+.story-heading h2 em {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.035em;
+}
+
+.story-heading .story-copy {
+  font-family: 'DM Sans', sans-serif;
+  font-size: clamp(14px, 1.05vw, 16px);
+  font-weight: 400;
+  line-height: 1.85;
+  letter-spacing: 0.012em;
+}
+
+.story-heading .eyebrow {
+  font-family: 'DM Sans', sans-serif;
+  font-weight: 600;
+}

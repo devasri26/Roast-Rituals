@@ -1,0 +1,43 @@
+.menu-visual {
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  align-self: center;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.menu-visual .frame-stage,
+.menu-visual .frame-canvas,
+.menu-visual .frame-poster {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.menu-visual .frame-canvas,
+.menu-visual .frame-poster {
+  object-fit: contain;
+}
+
+.story-photo,
+.story-photo img,
+.review-image,
+.review-image img {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .menu-visual {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: 16 / 9;
+  }
+}
