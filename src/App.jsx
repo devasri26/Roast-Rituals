@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
@@ -17,22 +18,69 @@ const frameUrl = (folder, filename) =>
   `/${encodeURIComponent(folder)}/${encodeURIComponent(filename)}`;
 
 // ========================================
-// FRAME CANVAS - UPDATED PLAYBACK SYSTEM
+// FRAME CANVAS - PROGRESSIVE PLAYBACK
 // ========================================
+
+// Shared first-frame cache for faster startup
+const firstFrameCache = new Map();
+
+function warmFirstFrame(folder, url) {
+  if (firstFrameCache.has(folder)) {
+    return firstFrameCache.get(folder);
+  }
+
+  const promise = new Promise((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+
+    image.onload = async () => {
+      try {
+        if (typeof image.decode === 'function') {
+          await image.decode();
+        }
+      } catch {
+        // Image can still be drawn after load.
+      }
+
+      resolve(
+        image.naturalWidth && image.naturalHeight
+          ? image
+          : null
+      );
+    };
+
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+
+  firstFrameCache.set(folder, promise);
+
+  promise.then((image) => {
+    if (!image && firstFrameCache.get(folder) === promise) {
+      firstFrameCache.delete(folder);
+    }
+  });
+
+  return promise;
+}
 
 function FrameCanvas({ folder, fps = 12, fallback }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
-    console.log("FRAME MOUNT:", folder);
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const context = canvas.getContext('2d', { alpha: false });
+    // Transparent canvas allows the poster to remain visible
+    // until the first animation frame is drawn.
+    const context = canvas.getContext('2d', {
+      alpha: true
+    });
+
     if (!context) return;
 
     const frameFiles = frameManifest[folder] ?? [];
-    console.log("TOTAL FRAMES:", folder, frameFiles.length);
+
     const urls = frameFiles.map((filename) =>
       frameUrl(folder, filename)
     );
@@ -48,13 +96,16 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
     let previousTime = null;
     let elapsed = 0;
     let animationId = 0;
+
     let visible = false;
     let running = false;
-    let loading = false;
     let disposed = false;
-    let allFramesReady = false;
+    let preloadStarted = false;
 
-    // Draw current frame
+    // ------------------------------------
+    // DRAW FRAME
+    // ------------------------------------
+
     const draw = (index) => {
       const image = images[index];
 
@@ -91,10 +142,28 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
       );
     };
 
-    // Load each frame and retry failed requests
+    // ------------------------------------
+    // LOAD FRAME
+    // ------------------------------------
+
     const loadFrame = (index) => {
       if (loadPromises[index]) {
         return loadPromises[index];
+      }
+
+      // Reuse the already-warmed first frame.
+      if (index === 0) {
+        const promise = warmFirstFrame(folder, urls[0]).then(
+          (image) => {
+            if (disposed || !image) return false;
+
+            images[0] = image;
+            return true;
+          }
+        );
+
+        loadPromises[0] = promise;
+        return promise;
       }
 
       loadPromises[index] = new Promise((resolve) => {
@@ -117,7 +186,7 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
                 await image.decode();
               }
             } catch {
-              // Loaded images can still be drawn.
+              // Continue if browser already loaded the image.
             }
 
             if (disposed) {
@@ -126,8 +195,8 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
             }
 
             if (
-              image.naturalWidth &&
-              image.naturalHeight
+              image.naturalWidth > 0 &&
+              image.naturalHeight > 0
             ) {
               images[index] = image;
               resolve(true);
@@ -161,73 +230,42 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
       return loadPromises[index];
     };
 
-    // Preload the complete sequence in small batches
-    const preloadSequence = async () => {
-      if (
-        loading ||
-        allFramesReady ||
-        disposed
-      ) {
-        return;
-      }
+    // ------------------------------------
+    // BACKGROUND PRELOADING
+    // ------------------------------------
 
-      loading = true;
+    const preloadRemainingFrames = async () => {
+      if (preloadStarted || disposed) return;
+
+      preloadStarted = true;
 
       const batchSize = 8;
-      let success = true;
 
+      // First frame is handled separately.
       for (
-        let start = 0;
+        let start = 1;
         start < urls.length && !disposed;
         start += batchSize
       ) {
         const batch = [];
 
-        for (
-          let index = start;
-          index < Math.min(
-            start + batchSize,
-            urls.length
-          );
-          index += 1
-        ) {
+        const end = Math.min(
+          start + batchSize,
+          urls.length
+        );
+
+        for (let index = start; index < end; index += 1) {
           batch.push(loadFrame(index));
         }
 
-        const results = await Promise.all(batch);
-
-        if (results.some((result) => !result)) {
-          success = false;
-          break;
-        }
-      }
-
-      loading = false;
-
-      if (disposed) return;
-
-      if (!success) {
-        window.setTimeout(() => {
-          if (!disposed && visible) {
-            loadPromises.fill(undefined);
-            images.fill(undefined);
-            void preloadSequence();
-          }
-        }, 900);
-
-        return;
-      }
-
-      allFramesReady = true;
-
-      draw(frameIndex);
-
-      if (visible) {
-        startPlayback();
+        await Promise.all(batch);
       }
     };
 
-    // Continuous frame playback
+    // ------------------------------------
+    // PLAYBACK
+    // ------------------------------------
+
     const tick = (time) => {
       if (!running || disposed) return;
 
@@ -241,13 +279,17 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
       previousTime = time;
 
       while (elapsed >= frameDuration) {
-        elapsed -= frameDuration;
+        const nextIndex = (frameIndex + 1) % urls.length;
 
-        frameIndex += 1;
-
-        if (frameIndex >= urls.length) {
-          frameIndex = 0;
+        // Do not skip frames or show a blank frame.
+        // Hold the current frame until the next one is ready.
+        if (!images[nextIndex]) {
+          elapsed = Math.min(elapsed, frameDuration);
+          break;
         }
+
+        elapsed -= frameDuration;
+        frameIndex = nextIndex;
 
         draw(frameIndex);
       }
@@ -256,13 +298,16 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
         window.requestAnimationFrame(tick);
     };
 
-    // Start playback
-    function startPlayback() {
+    // ------------------------------------
+    // START PLAYBACK
+    // ------------------------------------
+
+    const startPlayback = () => {
       if (
         disposed ||
         !visible ||
         running ||
-        !allFramesReady
+        !images[0]
       ) {
         return;
       }
@@ -282,9 +327,12 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
 
       animationId =
         window.requestAnimationFrame(tick);
-    }
+    };
 
-    // Stop without resetting the current frame
+    // ------------------------------------
+    // STOP PLAYBACK
+    // ------------------------------------
+
     const stopPlayback = () => {
       if (!running) return;
 
@@ -296,54 +344,68 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
 
       animationId = 0;
       previousTime = null;
-
-      // Keep the current frame index for resume.
     };
 
-    // Visibility observer
+    // ------------------------------------
+    // FIRST FRAME - LOAD IMMEDIATELY
+    // ------------------------------------
+
+    const initialize = async () => {
+      const ready = await loadFrame(0);
+
+      if (!ready || disposed) return;
+
+      // Display the first frame immediately.
+      draw(0);
+
+      // Start playback without waiting for all frames.
+      if (visible) {
+        startPlayback();
+      }
+
+      // Load remaining frames in the background.
+      void preloadRemainingFrames();
+    };
+
+    // ------------------------------------
+    // VISIBILITY OBSERVER
+    // ------------------------------------
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         visible = entry.isIntersecting;
 
         if (visible) {
-          if (allFramesReady) {
+          if (images[0]) {
             startPlayback();
           } else {
-            void preloadSequence();
+            void initialize();
           }
         } else {
           stopPlayback();
         }
       },
       {
-        rootMargin: '160px',
+        rootMargin: '700px 0px',
         threshold: 0.01
       }
     );
 
     observer.observe(canvas);
 
-    // Cleanup
+    // ------------------------------------
+    // CLEANUP
+    // ------------------------------------
+
     return () => {
+      disposed = true;
+      running = false;
 
-        console.log("FRAME UNMOUNT:", folder);
-        disposed = true;
-        running = false;
-        observer.disconnect();
-        if (animationId) {
-            window.cancelAnimationFrame(animationId);
-        }
-        
+      observer.disconnect();
 
-     
-
-      images.forEach((image) => {
-        if (image) {
-          image.onload = null;
-          image.onerror = null;
-          image.src = '';
-        }
-      });
+      if (animationId) {
+        window.cancelAnimationFrame(animationId);
+      }
     };
   }, [folder, fps]);
 
@@ -354,6 +416,9 @@ function FrameCanvas({ folder, fps = 12, fallback }) {
         src={fallback}
         alt=""
         aria-hidden="true"
+        loading="eager"
+        fetchPriority="high"
+        decoding="async"
       />
 
       <canvas
