@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
@@ -768,6 +767,10 @@ function MenuSpread({
   onNext,
   onNextSection
 }) {
+  const isMobile =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(max-width: 760px)').matches;
+
   return (
     <motion.article
       className="menu-spread"
@@ -777,7 +780,7 @@ function MenuSpread({
       animate="center"
       exit="exit"
       transition={{
-        duration: 0.72,
+        duration: isMobile ? 0.28 : 0.72,
         ease: [0.22, 0.75, 0.22, 1]
       }}
     >
@@ -963,7 +966,7 @@ function Menu() {
     timer.current = window.setTimeout(() => {
       setCurrent(next);
       setIncoming(null);
-    }, 720);
+    }, window.matchMedia('(max-width: 760px)').matches ? 280 : 720);
   };
 
   useEffect(() => {

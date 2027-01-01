@@ -147,6 +147,21 @@
   .menu-section .category-heading h2 {
     font-size: clamp(48px, 10vw, 70px);
   }
+
+  .menu-section .menu-spread .reveal {
+    transition-duration: 280ms;
+    transition-delay: 0ms !important;
+  }
+
+  .menu-section .menu-spread .category-heading.reveal,
+  .menu-section .menu-spread .product-card.reveal {
+    transition-duration: 280ms;
+    transition-delay: 0ms !important;
+  }
+
+  .menu-section .menu-spread .product-card.reveal {
+    transition-property: opacity, transform, clip-path;
+  }
 }
 
 @media (max-width: 420px) {
