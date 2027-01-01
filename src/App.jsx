@@ -877,12 +877,56 @@ function MenuSpread({
 // MENU
 // ========================================
 
+
 function Menu() {
   const [current, setCurrent] = useState(0);
   const [incoming, setIncoming] = useState(null);
   const [direction, setDirection] = useState(1);
 
   const timer = useRef(null);
+
+  // Preload the first frame of every menu category
+  // before the user switches categories.
+  useEffect(() => {
+    const section = document.getElementById('menu');
+    if (!section) return;
+
+    let started = false;
+
+    const preloadMenuFrames = () => {
+      if (started) return;
+      started = true;
+
+      menuCategories.forEach((category) => {
+        const firstFrame =
+          frameManifest[category.folder]?.[0];
+
+        if (!firstFrame) return;
+
+        warmFirstFrame(
+          category.folder,
+          frameUrl(category.folder, firstFrame)
+        );
+      });
+    };
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          preloadMenuFrames();
+          observer.disconnect();
+        }
+      },
+      {
+        rootMargin: '650px 0px',
+        threshold: 0.01
+      }
+    );
+
+    observer.observe(section);
+
+    return () => observer.disconnect();
+  }, []);
 
   const changeCategory = (next, movement) => {
     if (
@@ -891,6 +935,18 @@ function Menu() {
       next >= menuCategories.length
     ) {
       return;
+    }
+
+    // Warm the target category's first frame immediately.
+    const nextCategory = menuCategories[next];
+    const firstFrame =
+      frameManifest[nextCategory.folder]?.[0];
+
+    if (firstFrame) {
+      warmFirstFrame(
+        nextCategory.folder,
+        frameUrl(nextCategory.folder, firstFrame)
+      );
     }
 
     setDirection(movement);
