@@ -781,7 +781,10 @@ function MenuSpread({
         ease: [0.22, 0.75, 0.22, 1]
       }}
     >
-      <div className="menu-visual">
+      <div
+        className="menu-visual"
+        id={`menu-video-${category.id}`}
+      >
         <FrameCanvas
           folder={category.folder}
           fps={category.fps}
@@ -884,6 +887,7 @@ function Menu() {
   const [direction, setDirection] = useState(1);
 
   const timer = useRef(null);
+  const pendingMobileVideoScroll = useRef(false);
 
   // Preload the first frame of every menu category
   // before the user switches categories.
@@ -928,7 +932,7 @@ function Menu() {
     return () => observer.disconnect();
   }, []);
 
-  const changeCategory = (next, movement) => {
+  const changeCategory = (next, movement, scrollToVideo = false) => {
     if (
       incoming !== null ||
       next < 0 ||
@@ -936,6 +940,10 @@ function Menu() {
     ) {
       return;
     }
+
+    pendingMobileVideoScroll.current =
+      scrollToVideo &&
+      window.matchMedia('(max-width: 760px)').matches;
 
     // Warm the target category's first frame immediately.
     const nextCategory = menuCategories[next];
@@ -961,6 +969,36 @@ function Menu() {
   useEffect(() => {
     return () => window.clearTimeout(timer.current);
   }, []);
+
+  useEffect(() => {
+    if (incoming === null || !pendingMobileVideoScroll.current) return;
+
+    pendingMobileVideoScroll.current = false;
+
+    const scrollFrame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(
+        `menu-video-${menuCategories[incoming].id}`
+      );
+
+      if (!target) return;
+
+      const navbarHeight =
+        document.querySelector('.site-nav')?.getBoundingClientRect().height ?? 72;
+      const comfortableGap = 12;
+      const targetTop =
+        window.scrollY +
+        target.getBoundingClientRect().top -
+        navbarHeight -
+        comfortableGap;
+
+      window.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: 'smooth',
+      });
+    });
+
+    return () => window.cancelAnimationFrame(scrollFrame);
+  }, [incoming]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -1022,7 +1060,8 @@ function Menu() {
             onNext={() =>
               changeCategory(
                 (incoming ?? current) + 1,
-                1
+                1,
+                true
               )
             }
             onNextSection={() => scrollTo('reviews')}
