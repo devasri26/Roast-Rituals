@@ -104,6 +104,21 @@
 }
 
 @media (max-width: 760px) {
+  .menu-section .menu-viewport {
+    position: relative;
+    height: auto;
+    min-height: clamp(864px, calc(720px + 45vw), 1120px);
+  }
+
+  .menu-section .menu-spread {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 25px;
+    width: 100%;
+  }
+
   .menu-section .product-card,
   .menu-section .product-card:last-child {
     min-height: 128px;
